@@ -146,6 +146,7 @@ function getArgUrl() {
 // 解析出带 token 的地址后自动加载，省掉「复制地址再粘贴」这一步。
 let hostChild = null;
 let hostStarting = false;
+let hostStartPromise = null;
 
 function findDshBin() {
   const cands = [
@@ -186,7 +187,18 @@ function lanIp() {
   return out.find((a) => /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(a)) || out[0] || '127.0.0.1';
 }
 
-function startLocalHost() {
+async function startLocalHost() {
+  // 已经有一次启动在跑 → 直接复用同一个 Promise，避免「已经在启动中」的报错
+  if (hostStartPromise) return hostStartPromise;
+  hostStartPromise = startLocalHostInner();
+  try {
+    return await hostStartPromise;
+  } finally {
+    hostStartPromise = null;
+  }
+}
+
+function startLocalHostInner() {
   return new Promise((resolve, reject) => {
     const bin = findDshBin();
     if (!bin) {
@@ -201,17 +213,25 @@ function startLocalHost() {
     const ip = lanIp();
     const port = '3080';
     const nodeInfo = findNodeExe();
-    dlog('startLocalHost bin=' + bin + ' host=' + ip + ':' + port + ' node=' + nodeInfo.exe);
+    // 关键：Host 的输出重定向到日志文件，不接管道。
+    // 否则薄壳一关，管道断 → Host 写日志 EPIPE 崩掉 → 下次打开又要重启（就是那 25 秒白屏）。
+    const hostLog = path.join(app.getPath('userData'), 'host.log');
+    try { fs.writeFileSync(hostLog, ''); } catch {}
+    let fd = null;
+    try { fd = fs.openSync(hostLog, 'a'); } catch {}
+    dlog('startLocalHost bin=' + bin + ' host=' + ip + ':' + port + ' node=' + nodeInfo.exe + ' log=' + hostLog);
     const child = spawn(nodeInfo.exe, [bin, 'web', '--host', ip, '--port', port, '--no-open'], {
       env: Object.assign({}, process.env, nodeInfo.env),
       cwd: path.resolve(__dirname, '..'),
       windowsHide: true,
-      detached: true
+      detached: true,
+      stdio: fd === null ? 'ignore' : ['ignore', fd, fd]
     });
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
     // 让 Host 独立于薄壳进程：关掉界面后 Host 继续跑，下次打开秒进。
     child.unref();
     hostChild = child;
-    let buf = '';
+
     let settled = false;
     const finish = (err, url) => {
       if (settled) return;
@@ -220,25 +240,32 @@ function startLocalHost() {
       if (err) reject(err);
       else resolve(url);
     };
-    const timer = setTimeout(() => {
-      try { child.kill(); } catch {}
-      finish(new Error('启动超时（60 秒）：看 artifacts\\shell-debug.log 里 host> 开头的日志'));
-    }, 120000);
-    const onData = (d) => {
-      const s = d.toString();
-      buf += s;
-      dlog('host> ' + s.trim());
-      const m = buf.match(/https?:\/\/[^\s"']+\?token=[A-Za-z0-9_-]+/);
-      if (m) { clearTimeout(timer); finish(null, m[0]); }
-    };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-    child.on('exit', (code) => {
-      hostChild = null;
-      if (settled) return;
-      clearTimeout(timer);
-      finish(new Error('Host 退出（code=' + code + '）'));
-    });
+
+    let waited = 0;
+    const timer = setInterval(() => {
+      waited += 300;
+      let text = '';
+      try { text = fs.readFileSync(hostLog, 'utf8'); } catch {}
+      const m = text.match(/https?:\/\/[^\s"']+\?token=[A-Za-z0-9_-]+/);
+      if (m) {
+        clearInterval(timer);
+        dlog('host url: ' + m[0]);
+        finish(null, m[0]);
+        return;
+      }
+      let alive = true;
+      try { process.kill(child.pid, 0); } catch { alive = false; }
+      if (!alive) {
+        clearInterval(timer);
+        hostChild = null;
+        finish(new Error('Host 进程退出，详见 ' + hostLog));
+        return;
+      }
+      if (waited >= 120000) {
+        clearInterval(timer);
+        finish(new Error('启动超时（120 秒），详见 ' + hostLog));
+      }
+    }, 300);
   });
 }
 
@@ -255,27 +282,76 @@ async function startHostAndLoad() {
   }
 }
 
-/** 快速探活（1.5 秒）：旧地址对应的 Host 还在不在。401/200 都算活着。 */
-function isHostAlive(url) {
+/** 快速探端口（0.8 秒）。 */
+function portOpen(host, port) {
   return new Promise((resolve) => {
-    try {
-      const u = new URL(url);
-      const req = require('http').get(
-        { host: u.hostname, port: u.port || 80, path: '/', timeout: 1500 },
-        (res) => {
-          res.resume();
-          resolve(true);
-        }
-      );
-      req.on('timeout', () => {
-        req.destroy();
-        resolve(false);
-      });
-      req.on('error', () => resolve(false));
-    } catch {
-      resolve(false);
-    }
+    const s = require('net').connect({ host, port });
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      try { s.destroy(); } catch {}
+      resolve(v);
+    };
+    s.on('connect', () => finish(true));
+    s.on('error', () => finish(false));
+    s.setTimeout(800, () => finish(false));
   });
+}
+
+function hostLogPath() {
+  return path.join(app.getPath('userData'), 'host.log');
+}
+
+/** 从 host.log 里取最后一个带 token 的地址（薄壳重启后复用正在跑的 Host）。 */
+function lastHostUrl() {
+  try {
+    const text = fs.readFileSync(hostLogPath(), 'utf8');
+    const ms = text.match(/https?:\/\/[^\s"']+\?token=[A-Za-z0-9_-]+/g);
+    return ms && ms.length ? ms[ms.length - 1] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 启动时确保有可用的 Host：
+ * 1) 上次的 Host 还在跑（端口通 + host.log 有地址）→ 直接复用，秒进；
+ * 2) 保存的地址端口通 → 用它；
+ * 3) 都不行 → 自己起一个。
+ * 只执行一次（autoEnsureStarted 防重入）。
+ */
+let autoEnsureStarted = false;
+async function ensureHost() {
+  if (autoEnsureStarted) return;
+  autoEnsureStarted = true;
+  try {
+    const reuse = lastHostUrl();
+    if (reuse) {
+      const u = new URL(reuse);
+      if (await portOpen(u.hostname, Number(u.port || 80))) {
+        dlog('reuse running host: ' + u.host);
+        saveEncryptedUrl(reuse);
+        updateTray(reuse);
+        mainWindow.loadURL(reuse);
+        return;
+      }
+    }
+    const saved = getArgUrl() || loadSavedUrl();
+    if (saved) {
+      const u = new URL(saved);
+      if (await portOpen(u.hostname, Number(u.port || 80))) {
+        dlog('saved host alive');
+        mainWindow.loadURL(saved);
+        return;
+      }
+    }
+    dlog('no live host, starting one…');
+    await startHostAndLoad();
+  } catch (e) {
+    dlog('ensureHost failed: ' + e.message);
+    mainWindow.loadFile(path.join(__dirname, 'connect.html')).catch(() => {});
+  }
 }
 
 function updateTray(url) {
@@ -394,10 +470,8 @@ function createWindow() {
     if (!isMainFrame || fellBack) return;
     dlog('did-fail-load', errorCode, errorDescription, validatedURL);
     fellBack = true;
-    const r = await startHostAndLoad();
-    if (!r.ok) {
-      mainWindow.loadFile(path.join(__dirname, 'connect.html')).catch(() => {});
-    }
+    autoEnsureStarted = false;
+    await ensureHost();
   });
 
   // 窗口标题：会话标题 — 咕叽DSH；无会话时 咕叽DSH
@@ -441,17 +515,7 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'connect.html')).catch(() => {});
   updateTray(cliUrl || savedUrl || null);
 
-  (async () => {
-    const candidate = cliUrl || savedUrl;
-    if (candidate && (await isHostAlive(candidate))) {
-      dlog('saved host alive, loading', candidate);
-      mainWindow.loadURL(candidate);
-      return;
-    }
-    dlog('no live host, starting one…');
-    const r = await startHostAndLoad();
-    if (!r.ok) dlog('auto start failed: ' + r.error);
-  })();
+  ensureHost();
 }
 
 // IPC 消息处理
