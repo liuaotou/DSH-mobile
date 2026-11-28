@@ -1,85 +1,96 @@
-# DSH 手机端移植方案（Android · 双模式）
+<div align="center">
 
-> 目标：做一个 Android App，既能**在自己手机里跑完整的 DSH agent**（不依赖电脑；模型 API 仍需联网），也能**配对后接管电脑上的 DSH**（同一套会话、工作区、工具）。
->
-> **最终交付物是 APK，不是网页。** 路线图里的「M1 移动 Web」只是把移动 UI 层先跑在浏览器里验证（省掉壳的调试成本），M2 这同一层会被打进 Capacitor 壳；**没有任何一个里程碑以「网页能用」为终点**。
->
-> 本目录是给下一个接手 agent 用的**自包含**资料包：方案、技术底账、里程碑、原子任务、风险与验收标准全在里面。不需要再去问人。
+<img src="assets/branding/guji-dsh-256.png" width="128" alt="咕叽DSH" />
 
----
+# 咕叽DSH · DSH 手机端
 
-## 一、先说三个硬结论
+**把 DeepSeek Harness 装进手机。一个 APK 两种模式，电脑和手机无缝接力。**
 
-| # | 结论 | 依据 |
-|---|---|---|
-| 1 | 官方**没有**手机端，也没有移动布局。现有 Web GUI 能在手机浏览器里打开，但界面按桌面三栏设计（唯一断点 1024px 侧栏折叠），手机上是「能看不能好好用」。 | [docs/01](docs/01-技术底账.md#三客户端现状) |
-| 2 | **不需要重写 agent**。Host 与 Client 之间已经是干净的 `/api` HTTP + `/api/remote.mux` WebSocket 协议，手机端只需要「一个新的 UI 层 + 一个新的壳」，Host 侧几乎不用改。 | [docs/01](docs/01-技术底账.md#二host-侧事实) |
-| 3 | 最快的可用路径是 **M0 一天验证 + M1 响应式 Web + M2 Capacitor 壳**；「手机本地跑 Host」是独立支线（Termux 先行、APK 内嵌后做），不要和主线混在一起做。 | [docs/04](docs/04-里程碑与排期.md) |
+![Platform](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![PC](https://img.shields.io/badge/Windows-Electron-47848F?logo=electron&logoColor=white)
+![Version](https://img.shields.io/badge/version-1.0.0-4D6BFE)
+![Status](https://img.shields.io/badge/status-personal%20use-lightgrey)
+
+</div>
 
 ---
 
-## 二、推荐路线（一屏看完）
+## ✨ 两种模式，一个 App
+
+| 🖥️ 连电脑 | 📱 本机模式 |
+|---|---|
+| 手机当遥控器，**共用电脑上的 DSH**：同一批会话、同一个工作区、同一套工具 | Host **直接跑在手机里**，不依赖电脑（模型 API 需联网） |
+| 适合：电脑上跑大任务，人在外面盯进度 | 适合：躺床上、通勤路上，随时使唤 agent |
+
+## 🚀 功能
+
+- 🗨️ **手机聊天**：和电脑端同一会话，消息、代码块、工具调用都能看
+- 🔔 **任务通知**：跑完 / 失败 / 等待审批，手机弹通知，**点一下直达那条会话**
+- ⏳ **后台保活**：前台服务 + 唤醒锁 + 电池白名单，锁屏/切后台尽量不断连
+- 🎨 **Office 预览**：手机本地打开 docx / xlsx 直接看；也能让 agent 主动转换/渲染
+- 📤 **产物下载与分享**：下载一键分享到微信 / QQ，文件落在 `Download/DSH/`
+- 🔗 **扫码配对**：扫一下就连上电脑；设备令牌存 Android Keystore，**电脑重启免重扫**
+- 🛡️ **软围栏**：本地模式有检查式命令围栏，越界操作会被拦下并给模型解释
+- 🩺 **诊断页**：版本 / 树版本 / Host 状态 / 电池白名单，一键复制报告
+- 🌗 **深浅色 + 底部导航**：按手机习惯重新排布，长会话不卡、代码块能横滑
+
+## 📸 截图
+
+<div align="center">
+
+| 手机聊天 | Office 预览 |
+|:---:|:---:|
+| <img src="docs/assets/screenshots/chat.png" width="300" /> | <img src="docs/assets/screenshots/office.png" width="300" /> |
+
+</div>
+
+## ⬇️ 下载
+
+到 [Releases](../../releases) 下载：
+
+| 文件 | 说明 |
+|---|---|
+| `dshm-1.0.0-10000-release.apk` | Android 安装包（签名版，约 185MB） |
+| `guji-dsh-shell-win-x64.zip` | PC 薄壳（Windows，解压即用，约 260MB） |
+
+> PC 薄壳解压后双击 `启动咕叽DSH.cmd`。
+
+## 🧩 快速开始
+
+**手机 + 电脑一起用**
+
+1. 电脑运行薄壳 → 点「启动 LAN Host」，记下打印的地址
+2. 手机装 APK → 连接页粘贴地址，或扫码配对
+3. 两边看到同一批会话，接着聊
+
+**只用手机**
+
+1. 手机装 APK → 点「本机模式」
+2. 首次会自动解压 Host（约 10 秒）
+3. 在设置里允许「所有文件访问」，工作区就落在 `/storage/emulated/0/DSH`
+
+## 🏗️ 技术栈
+
+`Capacitor` · `Electron` · `React 18` · `TypeScript` · 内嵌 Node（Host 跑在 Android 上）· LibreOffice WASM（Office 预览）
+
+## 📁 目录
 
 ```
-M0 可行性验证        1–2 天   手机浏览器打开电脑上的 dsh web，验证协议/鉴权/PWA
-M1 移动 UI 层        3–5 天   单列布局打磨 + 触控 + 安全区（先跑浏览器，M2 原样进 APK）
-M2 Android 壳        8–12 天  Capacitor 包壳 + 扫码配对 + TLS + 设备凭证
-M3 远程控制电脑      6–10 天  会话列表/终端/文件/审批在手机上跑通
-M4 本地 Host(Termux) 5–8 天   ★必做：无连接模式下手机自己跑 agent（模型仍需联网）
-M5 本地 Host(内嵌)  10–15 天  可选：APK 自带 Node 运行时，省掉装 Termux 这一步
-M6 系统集成          8–12 天  通知、语音输入、相机/文件、分享、后台保活
-M7 稳定化与发布      5–8 天   崩溃率、耗电、安全审查、签名分发
+app/android      Android 工程（APK）
+app/www          连接页 / 扫码 / 能力说明 / 诊断页
+packages/        移动端插件（软围栏、模式切换、设备令牌…）
+web-mobile/      移动 UI 客户端插件
+shell/           PC 薄壳（Electron）
+tools/           裁剪 / 打包 / 签名 / 诊断脚本
+docs/ notes/     设计、任务、验证记录
 ```
 
-主线：M0→M1→M2→M3（连接模式）‖ M4（无连接模式，必做）；M5 可选；M6 按需插入。两种模式**并存**，不是二选一。
+## 🔐 安全
 
----
+- 仓库内**不含**签名私钥、口令、token、cookie（`.gitignore` 挡死）
+- Host 只绑具体网卡 IP，不对公网暴露
+- 本地模式**没有内核沙箱**，只有检查式软围栏；危险操作会在审批环节拦下
 
-## 三、文档索引（按需跳读）
+## 📄 许可
 
-| 文件 | 内容 | 主要读者 |
-|---|---|---|
-| **[docs/00-一页纸.md](docs/00-一页纸.md)** | **先读这个**：一句话结论、五条不变事实、推荐组合、三个电脑端选项的差别、时间线、需要拍板的一个问题 | 所有人，先读 |
-| [docs/01-技术底账.md](docs/01-技术底账.md) | 已验证的事实清单：版本、运行形态、Host/Client 架构、鉴权、启动参数、硬限制。**所有技术判断的事实来源** | 所有人，先读 |
-| [docs/02-总体方案与选型.md](docs/02-总体方案与选型.md) | 四种形态对比、为什么选 Capacitor + 复用 Web UI、双模式架构图、ADR 决策记录 | 决策者 / 架构任务 |
-| [docs/03-关键技术与设计.md](docs/03-关键技术与设计.md) | 十个技术专题的具体做法：TLS、配对、设备凭证、移动 UI 插件、本地 Host 打包、审批、通知、语音、附件、诊断 | 实现任务 |
-| [docs/04-里程碑与排期.md](docs/04-里程碑与排期.md) | M0–M7 的产出、验收标准、工期、前置依赖、并行关系 | 排期 / 验收 |
-| [docs/05-任务分解清单.md](docs/05-任务分解清单.md) | **可直接派单的原子任务 T-01…T-82（54 个）**，每个都有命令、产物路径、验收判据 | 执行 agent |
-| [docs/06-风险与验收.md](docs/06-风险与验收.md) | Top 12 风险与对策、安全红线、验收测试矩阵、性能指标 | 评审 / 测试 |
-| [docs/07-附录.md](docs/07-附录.md) | 命令速查、asar 提取方法、patch 语法、路由清单、术语表 | 执行 agent |
-
----
-
-## 四、给接手 agent 的阅读顺序
-
-1. 读本文件（3 分钟）。
-2. 读 [AGENTS.md](AGENTS.md)——工作区规矩、环境、DoD，**必须遵守**。
-3. 读 [docs/01](docs/01-技术底账.md) 全文。
-4. 从 [docs/05](docs/05-任务分解清单.md) 里挑一个 `状态=待开始` 且依赖已满足的任务，按它的步骤做。
-5. 做完把该任务的勾选和「实际结果」写回 docs/05。
-
-> 不要一次读完全部文档。docs/03 只在做对应技术点时读。
-
----
-
-## 五、目录约定
-
-```
-D:\ds手机端\
-├─ README.md                  ← 本文件
-├─ AGENTS.md                  ← 接手 agent 的工作守则
-├─ docs\                      ← 方案文档（只读参考，除任务勾选外不改）
-├─ tools\                     ← 辅助脚本（asar 提取、环境自检、打包）
-├─ app\                       ← Capacitor 壳工程（M2 开始建）
-├─ web-mobile\               ← 移动 UI 客户端插件源码（M1 开始建）
-├─ artifacts\                 ← 构建产物、日志、截图、实验性安装（不进版本库）
-└─ notes\                     ← agent 的实验记录、疑点、决策补记
-```
-
----
-
-## 六、版本与来源
-
-- 被移植对象：`@deepseek-ai/dsh` 全家桶，本机安装版本 **0.2.0-rc.2**（Electron 桌面端 `DeepSeek Harness.exe`，Node **24.18.1**，pnpm **11.7.0**）。
-- 源码形态：`D:\dsh\resources\app.asar`（打包 asar，**没有**可直接编辑的源码树）。提取方法见 [docs/07](docs/07-附录.md#一提取-asar-看源码)。
-- npm 上最新发布版本为 **0.2.2-rc.1**；本机全局 `dsh` 命令是旧的 **0.1.5-rc.1**。动手前先统一版本，见 [docs/01](docs/01-技术底账.md#五环境与版本)。
+个人项目，内部使用；第三方依赖遵循各自许可（DeepSeek Harness、LibreOffice Kit 等）。
