@@ -2,6 +2,7 @@ const { app, BrowserWindow, Tray, Menu, dialog, safeStorage, ipcMain, clipboard 
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { spawn } = require('child_process');
 
 const debugLog = path.resolve(__dirname, '..', 'artifacts', 'shell-debug.log');
 function dlog(...args) {
@@ -140,6 +141,117 @@ function getArgUrl() {
   return null;
 }
 
+// ===================== 一键启动本机 Host（A/B） =====================
+// 薄壳只是显示层；这里让它能自己拉起一个 LAN Host（用系统 Node 跑 dsh web），
+// 解析出带 token 的地址后自动加载，省掉「复制地址再粘贴」这一步。
+let hostChild = null;
+let hostStarting = false;
+
+function findDshBin() {
+  const cands = [
+    path.resolve(__dirname, '..', 'artifacts', 'dsh-run', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'),
+    path.resolve(__dirname, '..', '..', 'artifacts', 'dsh-run', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'),
+    path.resolve(__dirname, 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+  ];
+  return cands.find((p) => fs.existsSync(p)) || null;
+}
+
+function findNodeExe() {
+  // 优先真实 Node：dsh 的 bin.js 会校验 Electron 版本指纹，electron-as-node 可能被拒（实测 45.3.2 被拒）。
+  const cands = [
+    process.env.DSHM_NODE,
+    'C:\\Program Files\\nodejs\\node.exe',
+    'C:\\Program Files (x86)\\nodejs\\node.exe',
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'nodejs', 'node.exe') : null
+  ].filter(Boolean);
+  for (const p of cands) {
+    try { if (fs.existsSync(p)) return { exe: p, env: {} }; } catch {}
+  }
+  try {
+    const r = require('child_process').execFileSync('where', ['node'], { encoding: 'utf8', windowsHide: true });
+    const first = String(r).split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0];
+    if (first && fs.existsSync(first)) return { exe: first, env: {} };
+  } catch {}
+  return { exe: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+function lanIp() {
+  const nets = os.networkInterfaces();
+  const out = [];
+  for (const name of Object.keys(nets)) {
+    for (const n of nets[name] || []) {
+      if (n.family === 'IPv4' && !n.internal) out.push(n.address);
+    }
+  }
+  return out.find((a) => /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(a)) || out[0] || '127.0.0.1';
+}
+
+function startLocalHost() {
+  return new Promise((resolve, reject) => {
+    const bin = findDshBin();
+    if (!bin) {
+      reject(new Error('找不到 dsh 运行树（artifacts\\dsh-run）。先用 tools\\start-web-lan.ps1，或安装 DSH。'));
+      return;
+    }
+    if (hostStarting || (hostChild && !hostChild.killed)) {
+      reject(new Error('Host 已经在启动/运行中'));
+      return;
+    }
+    hostStarting = true;
+    const ip = lanIp();
+    const port = '3080';
+    const nodeInfo = findNodeExe();
+    dlog('startLocalHost bin=' + bin + ' host=' + ip + ':' + port + ' node=' + nodeInfo.exe);
+    const child = spawn(nodeInfo.exe, [bin, 'web', '--host', ip, '--port', port, '--no-open'], {
+      env: Object.assign({}, process.env, nodeInfo.env),
+      cwd: path.resolve(__dirname, '..'),
+      windowsHide: true
+    });
+    hostChild = child;
+    let buf = '';
+    let settled = false;
+    const finish = (err, url) => {
+      if (settled) return;
+      settled = true;
+      hostStarting = false;
+      if (err) reject(err);
+      else resolve(url);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      finish(new Error('启动超时（60 秒）：看 artifacts\\shell-debug.log 里 host> 开头的日志'));
+    }, 120000);
+    const onData = (d) => {
+      const s = d.toString();
+      buf += s;
+      dlog('host> ' + s.trim());
+      const m = buf.match(/https?:\/\/[^\s"']+\?token=[A-Za-z0-9_-]+/);
+      if (m) { clearTimeout(timer); finish(null, m[0]); }
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('exit', (code) => {
+      hostChild = null;
+      if (settled) return;
+      clearTimeout(timer);
+      finish(new Error('Host 退出（code=' + code + '）'));
+    });
+  });
+}
+
+async function startHostAndLoad() {
+  try {
+    const url = await startLocalHost();
+    saveEncryptedUrl(url);
+    updateTray(url);
+    if (mainWindow) mainWindow.loadURL(url);
+    return { ok: true, url };
+  } catch (e) {
+    dlog('startHostAndLoad failed:', e.message);
+    return { ok: false, error: e.message };
+  }
+}
+
 function updateTray(url) {
   if (!tray) return;
   if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
@@ -237,6 +349,20 @@ function createWindow() {
     }
   });
 
+  // 兜底：上次保存的 Host 地址不通时，Electron 会停在空白页。
+  // 加载失败先尝试自己起一个 Host，不行再回「连接页」，避免一片白。
+  let fellBack = false;
+  mainWindow.webContents.on('did-finish-load', () => { fellBack = false; });
+  mainWindow.webContents.on('did-fail-load', async (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || fellBack) return;
+    dlog('did-fail-load', errorCode, errorDescription, validatedURL);
+    fellBack = true;
+    const r = await startHostAndLoad();
+    if (!r.ok) {
+      mainWindow.loadFile(path.join(__dirname, 'connect.html')).catch(() => {});
+    }
+  });
+
   // 窗口标题：会话标题 — 咕叽DSH；无会话时 咕叽DSH
   mainWindow.on('page-title-updated', (event, title) => {
     event.preventDefault();
@@ -284,6 +410,8 @@ function createWindow() {
   } else {
     updateTray(null);
     mainWindow.loadFile(path.join(__dirname, 'connect.html'));
+    // B：没有保存地址时自动起 Host（失败就停在连接页，用户可以手动粘地址）
+    startHostAndLoad();
   }
 }
 
@@ -298,6 +426,11 @@ ipcMain.on('save-and-connect', (event, url) => {
 
 ipcMain.handle('get-clipboard-text', () => {
   return clipboard.readText();
+});
+
+// A：连接页上的「一键启动本机 Host」
+ipcMain.handle('start-host', async () => {
+  return await startHostAndLoad();
 });
 
 // 页面右下角「📱 手机连接」按钮（preload 注入）
@@ -328,6 +461,10 @@ app.on('second-instance', (event, commandLine) => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (hostChild) {
+    try { hostChild.kill(); } catch {}
+    hostChild = null;
+  }
 });
 
 process.on('uncaughtException', (err) => {

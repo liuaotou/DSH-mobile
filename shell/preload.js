@@ -3,7 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('gujiApi', {
   saveAndConnect: (url) => ipcRenderer.send('save-and-connect', url),
   getClipboardText: () => ipcRenderer.invoke('get-clipboard-text'),
-  openPair: () => ipcRenderer.send('open-pair')
+  openPair: () => ipcRenderer.send('open-pair'),
+  startHost: () => ipcRenderer.invoke('start-host')
 });
 
 /**
