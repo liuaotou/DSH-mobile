@@ -37,28 +37,53 @@ function pairDiscoveryFile() {
 }
 
 /**
- * 打开「手机连接」窗口。
- * 优先用当前 Host 的真实地址去开 /pair（注意：Host 绑的是 LAN IP，用 127.0.0.1 可能连不上）；
- * 开不了就退回本地 pair.html，直接把「可粘贴的 Host 地址」显示出来 + 一键复制。
+ * 打开「手机连接」窗口（扫码配对）。
+ *
+ * 注意：`@dsh-mobile/host-pair` 是**独立回环服务**（Host 只绑 LAN IP，所以它自己起一个
+ * 127.0.0.1:<随机端口> 的配对页），端口写在 `~/.dsh/pair.json`。这里必须读它，
+ * 不能拿 Host 的 LAN 地址拼 /pair（那是 405/404）。
  */
-function openPairWindow() {
-  const savedUrl = loadSavedUrl() || lastHostUrl() || '';
-  let pairUrl = '';
+function readPairInfo() {
   try {
-    if (savedUrl) {
-      const u = new URL(savedUrl);
-      pairUrl = `http://${u.hostname}:${u.port || 80}/pair`;
-    }
+    return JSON.parse(fs.readFileSync(pairDiscoveryFile(), 'utf8'));
   } catch {
-    pairUrl = '';
+    return null;
   }
+}
+
+function httpStatus(url) {
+  return new Promise((resolve) => {
+    try {
+      const u = new URL(url);
+      const req = require('http').get(
+        { host: u.hostname, port: u.port || 80, path: u.pathname + u.search, timeout: 2500 },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode || 0);
+        }
+      );
+      req.on('timeout', () => { req.destroy(); resolve(0); });
+      req.on('error', () => resolve(0));
+    } catch {
+      resolve(0);
+    }
+  });
+}
+
+async function openPairWindow() {
+  const savedUrl = loadSavedUrl() || lastHostUrl() || '';
+  const info = readPairInfo();
+  const pairUrl = info && info.port ? `http://127.0.0.1:${info.port}/pair` : '';
   const localPair = path.join(__dirname, 'pair.html')
     + '?u=' + encodeURIComponent(savedUrl)
     + (pairUrl ? '&p=' + encodeURIComponent(pairUrl) : '');
-  dlog('openPairWindow saved=' + (savedUrl ? 'yes' : 'no') + ' pairUrl=' + pairUrl);
+
+  const status = pairUrl ? await httpStatus(pairUrl) : 0;
+  const usePair = pairUrl && status === 200;
+  dlog('openPairWindow pairJsonPort=' + (info && info.port ? info.port : 'none') + ' status=' + status + ' usePair=' + usePair);
 
   if (pairWindow && !pairWindow.isDestroyed()) {
-    if (pairUrl) pairWindow.loadURL(pairUrl).catch(() => pairWindow.loadFile(localPair).catch(() => {}));
+    if (usePair) pairWindow.loadURL(pairUrl).catch(() => {});
     else pairWindow.loadFile(localPair).catch(() => {});
     pairWindow.show();
     pairWindow.focus();
@@ -67,7 +92,7 @@ function openPairWindow() {
 
   pairWindow = new BrowserWindow({
     width: 560,
-    height: 720,
+    height: 760,
     resizable: false,
     maximizable: false,
     title: '手机连接 — 咕叽DSH',
@@ -84,11 +109,8 @@ function openPairWindow() {
     pairWindow.loadFile(localPair).catch(() => {});
   });
 
-  if (pairUrl) {
-    pairWindow.loadURL(pairUrl).catch(() => {});
-  } else {
-    pairWindow.loadFile(localPair).catch(() => {});
-  }
+  if (usePair) pairWindow.loadURL(pairUrl).catch(() => {});
+  else pairWindow.loadFile(localPair).catch(() => {});
 }
 
 const iconPath = path.resolve(__dirname, '..', 'assets', 'branding', 'guji-dsh.ico');
@@ -226,7 +248,16 @@ function startLocalHostInner() {
     let fd = null;
     try { fd = fs.openSync(hostLog, 'a'); } catch {}
     dlog('startLocalHost bin=' + bin + ' host=' + ip + ':' + port + ' node=' + nodeInfo.exe + ' log=' + hostLog);
-    const child = spawn(nodeInfo.exe, [bin, 'web', '--host', ip, '--port', port, '--no-open'], {
+    // 用 web-lan profile 启动（里面挂了 @dsh-mobile/host-pair，/pair 扫码页才有），
+    // 写法对齐 tools\start-web-lan.ps1：node bin.js --profile web-lan --no-open --host IP --port PORT
+    const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+    const useProfile = fs.existsSync(path.join(dshHome, 'profiles', 'web-lan', 'package.json'));
+    const args = useProfile
+      ? [bin, '--profile', 'web-lan', '--no-open', '--host', ip, '--port', port]
+      : [bin, 'web', '--host', ip, '--port', port, '--no-open'];
+    dlog('host args: ' + JSON.stringify(args) + ' profile=' + (useProfile ? 'web-lan' : '(default)'));
+
+    const child = spawn(nodeInfo.exe, args, {
       env: Object.assign({}, process.env, nodeInfo.env),
       cwd: path.resolve(__dirname, '..'),
       windowsHide: true,
@@ -343,8 +374,7 @@ async function ensureHost() {
         return;
       }
     }
-    const saved = getArgUrl() || loadSavedUrl();
-    if (saved) {
+    const saved = getArgUrl() || loadSavedUrl();    if (saved) {
       const u = new URL(saved);
       if (await portOpen(u.hostname, Number(u.port || 80))) {
         dlog('saved host alive');
