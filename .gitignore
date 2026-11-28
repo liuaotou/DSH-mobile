@@ -27,3 +27,6 @@ app-shell/
 
 # PC 薄壳的 electron 运行时（238MB，单独分发）
 shell/runtime/
+
+# 私人材料（不进仓库）
+private/
