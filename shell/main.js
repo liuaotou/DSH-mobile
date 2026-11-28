@@ -205,8 +205,11 @@ function startLocalHost() {
     const child = spawn(nodeInfo.exe, [bin, 'web', '--host', ip, '--port', port, '--no-open'], {
       env: Object.assign({}, process.env, nodeInfo.env),
       cwd: path.resolve(__dirname, '..'),
-      windowsHide: true
+      windowsHide: true,
+      detached: true
     });
+    // 让 Host 独立于薄壳进程：关掉界面后 Host 继续跑，下次打开秒进。
+    child.unref();
     hostChild = child;
     let buf = '';
     let settled = false;
@@ -250,6 +253,29 @@ async function startHostAndLoad() {
     dlog('startHostAndLoad failed:', e.message);
     return { ok: false, error: e.message };
   }
+}
+
+/** 快速探活（1.5 秒）：旧地址对应的 Host 还在不在。401/200 都算活着。 */
+function isHostAlive(url) {
+  return new Promise((resolve) => {
+    try {
+      const u = new URL(url);
+      const req = require('http').get(
+        { host: u.hostname, port: u.port || 80, path: '/', timeout: 1500 },
+        (res) => {
+          res.resume();
+          resolve(true);
+        }
+      );
+      req.on('timeout', () => {
+        req.destroy();
+        resolve(false);
+      });
+      req.on('error', () => resolve(false));
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 function updateTray(url) {
@@ -304,6 +330,17 @@ function buildTrayMenu() {
       }
     },
     { type: 'separator' },
+    {
+      label: '🛑 停止本机 Host',
+      click: () => {
+        if (hostChild) {
+          try { hostChild.kill(); } catch {}
+          hostChild = null;
+          dlog('host stopped by tray menu');
+        }
+        updateTray(null);
+      }
+    },
     {
       label: '退出',
       click: () => {
@@ -396,23 +433,25 @@ function createWindow() {
     updateTray(null);
   }
 
-  // 判定启动 URL：CLI 参数 > 本地 safeStorage 存储 > 首次连接页面
+  // 启动流程：先秒开本地连接页（避免白屏）→ 探活旧地址 → 活着直接进 / 死了自动起 Host
   const cliUrl = getArgUrl();
   const savedUrl = loadSavedUrl();
-  const targetUrl = cliUrl || savedUrl;
+  if (cliUrl) saveEncryptedUrl(cliUrl);
 
-  if (targetUrl) {
-    if (cliUrl) {
-      saveEncryptedUrl(cliUrl);
+  mainWindow.loadFile(path.join(__dirname, 'connect.html')).catch(() => {});
+  updateTray(cliUrl || savedUrl || null);
+
+  (async () => {
+    const candidate = cliUrl || savedUrl;
+    if (candidate && (await isHostAlive(candidate))) {
+      dlog('saved host alive, loading', candidate);
+      mainWindow.loadURL(candidate);
+      return;
     }
-    updateTray(targetUrl);
-    mainWindow.loadURL(targetUrl);
-  } else {
-    updateTray(null);
-    mainWindow.loadFile(path.join(__dirname, 'connect.html'));
-    // B：没有保存地址时自动起 Host（失败就停在连接页，用户可以手动粘地址）
-    startHostAndLoad();
-  }
+    dlog('no live host, starting one…');
+    const r = await startHostAndLoad();
+    if (!r.ok) dlog('auto start failed: ' + r.error);
+  })();
 }
 
 // IPC 消息处理
@@ -461,10 +500,8 @@ app.on('second-instance', (event, commandLine) => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  if (hostChild) {
-    try { hostChild.kill(); } catch {}
-    hostChild = null;
-  }
+  // 刻意**不杀** Host：关掉界面后 Host 继续跑，下次打开薄壳可秒进。
+  // 要停 Host 用托盘「🛑 停止本机 Host」。
 });
 
 process.on('uncaughtException', (err) => {
