@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">咕叽DSH</string>
+    <string name="title_activity_main">咕叽DSH</string>
+    <string name="package_name">com.deepseek.dshmobile</string>
+    <string name="custom_url_scheme">com.deepseek.dshmobile</string>
+</resources>

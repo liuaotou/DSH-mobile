@@ -1,0 +1,12 @@
+{
+  "name": "dsh-mobile-certgen",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "gen": "node generate.mjs"
+  },
+  "dependencies": {
+    "selfsigned": "^5.5.0"
+  }
+}

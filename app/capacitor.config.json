@@ -1,0 +1,13 @@
+{
+  "appId": "com.deepseek.dshmobile",
+  "appName": "咕叽DSH",
+  "webDir": "www",
+  "server": {
+    "allowNavigation": ["*"]
+  },
+  "loggingBehavior": "none",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#ffffff"
+  }
+}

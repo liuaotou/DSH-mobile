@@ -1,0 +1,29 @@
+﻿# 构建产物
+**/build/
+.gradle/
+app/android/.gradle/
+# 依赖
+**/node_modules/
+# 签名与口令（绝不入库）
+*.jks
+*.keystore
+keystore.properties
+# 大文件 / 可再生产物
+artifacts/
+app/android/app/src/main/assets/dsh-tree.zip
+*.apk
+*.aab
+*.log
+# 本机配置
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 废弃的 app-shell（内含 238MB electron.exe；现用 shell\\）
+app-shell/
+
+# PC 薄壳的 electron 运行时（238MB，单独分发）
+shell/runtime/

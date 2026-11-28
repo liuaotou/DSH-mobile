@@ -1,0 +1,6 @@
+# 移动客户端插件：dsh.client.platform=web → 浏览器半边进 __DSH_BOOT__；
+# host 半边是空 apply（只为让 Loader 有这一行）。
+# 用法见同目录 README.md。
+- insert:
+    - id: mobile-ui
+      name: '@dsh-mobile/client-ui-mobile'

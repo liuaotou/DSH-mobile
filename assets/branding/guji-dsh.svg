@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366F1"/>
+      <stop offset="0.5" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4F46E5"/>
+      <stop offset="0.55" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <g>
+    <rect x="192" y="196" width="640" height="504" rx="150" fill="#ffffff"/>
+    <path d="M300 690 L268 828 L430 700 Z" fill="#ffffff"/>
+    <text x="512" y="560" font-family="Microsoft YaHei, Noto Sans SC, sans-serif" font-size="392"
+          font-weight="700" text-anchor="middle" dominant-baseline="central" fill="url(#fg)">咕</text>
+    <circle cx="690" cy="168" r="20" fill="#ffffff" opacity="0.92"/>
+    <circle cx="768" cy="168" r="20" fill="#ffffff" opacity="0.92"/>
+  </g>
+</svg>

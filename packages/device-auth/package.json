@@ -1,0 +1,23 @@
+{
+  "name": "@dsh-mobile/device-auth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Host-side device pairing + bearer device tokens for the DSH mobile app (T-34)",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["lib/**", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

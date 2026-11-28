@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>本机模式：能做什么 / 不能做什么</title>
+<style>
+  :root {
+    --bg:#fff; --fg:#1a1a1a; --muted:#6b7280; --line:rgba(0,0,0,.1); --card:#f7f7f8;
+    --ok:#137a3f; --warn:#b45309; --bad:#b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141414; --fg:#ededed; --muted:#9ca3af; --line:rgba(255,255,255,.12); --card:#1e1e1e;
+      --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    padding:calc(20px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color:transparent}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:15px;margin:26px 0 8px;color:var(--muted);font-weight:600}
+  p.lead{color:var(--muted);font-size:13px;margin:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+  ul{margin:6px 0;padding-left:20px}
+  li{margin:4px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+  th,td{text-align:left;vertical-align:top;padding:8px 6px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;color:var(--muted);font-weight:600}
+  code{font-size:12px;word-break:break-all}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+  .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  a{color:var(--accent,#4d6bfe)}
+  footer{margin-top:26px;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+  <h1>本机模式：能做什么 / 不能做什么</h1>
+  <p class="lead">Host 跑在这台手机里（不连电脑）。这里是手机环境和电脑的差别，逐条实测过。</p>
+  <p><a href="index.html" style="display:inline-block;padding:8px 14px;border:1px solid var(--line);border-radius:10px;text-decoration:none;color:inherit;font-size:14px">← 返回连接页</a>
+     <a href="diagnose.html" style="display:inline-block;padding:8px 14px;border:1px solid var(--line);border-radius:10px;text-decoration:none;color:inherit;font-size:14px;margin-left:8px">诊断报告 →</a></p>
+
+  <h2>能做</h2>
+  <div class="card">
+    <ul>
+      <li class="ok">看会话、发消息、流式输出、中断、审批、查看产物</li>
+      <li class="ok">agent 能跑命令（<b>但不做隔离</b>，见下）</li>
+      <li class="ok">读写工作区文件（App 私有目录 <code>files/work</code>）</li>
+      <li class="ok">下载产物到系统 <code>Download/DSH/</code></li>
+      <li class="ok">断网也能用（只要不调模型 API）</li>
+    </ul>
+  </div>
+
+  <h2>不能做 / 有差别（都是实测结论）</h2>
+  <table>
+    <tr><th>能力</th><th>状态</th><th>原因 / 替代</th></tr>
+    <tr>
+      <td>命令沙箱</td>
+      <td class="warn">没有内核沙箱，有检查式围栏</td>
+      <td>Android 上没有 bwrap / Landlock，<code>dsh-sandbox-local</code> 的平台表里也没有 android，默认 <code>workspace-write</code> 下会直接抛 <code>SandboxUnavailableError</code>。
+      所以本机模式换成了我们自己的 <code>@dsh-mobile/android-sandbox</code>：安装前先检查命令——写工作区外的路径、<code>mkfs</code>/<code>reboot</code>/<code>mount</code>/<code>su</code>/<code>pm</code> 这类会被直接拒绝，并把原因告诉模型。<b>它是字符串检查，不是内核隔离，刻意绕过拦不住。</b></td>
+    </tr>
+    <tr>
+      <td>文件沙箱</td>
+      <td class="warn">有路径围栏</td>
+      <td>回到标准 <code>workspace-write</code> 后，<code>dsh-fs-sandbox</code> 会拦住工作区外的文件写；bash 命令里的写目标由上面的命令围栏检查。
+      但两者都是「检查后放行」，不是内核强制。</td>
+    </tr>
+    <tr>
+      <td>审批</td>
+      <td class="warn">有，但不是沙箱</td>
+      <td>标准 <code>workspace-write</code> 预设（审批 ask）：写工作区外/提权这类工具会弹审批；
+      审批只在工具主动请求时出现，<b>不能替代沙箱</b>。</td>
+    </tr>
+    <tr>
+      <td>终端页（pty）</td>
+      <td class="bad">不可用</td>
+      <td>node-pty 只有 win32/darwin/linux 预编译，没有 android 版本。终端功能等 T-41 再解决。</td>
+    </tr>
+    <tr>
+      <td>Office 预览 / 转换</td>
+      <td class="bad">不可用</td>
+      <td>为了把 APK 压到 138 MB，包里裁掉了 <code>libreoffice-kit-win32-x64</code> 与 <code>libreoffice-kit-wasm</code>（约 335 MB）。</td>
+    </tr>
+    <tr>
+      <td>语音输入</td>
+      <td class="bad">不可用</td>
+      <td>sherpa-onnx 只有 win-x64 原生包。语音输入等 T-72（改用系统 SpeechRecognizer）。</td>
+    </tr>
+    <tr>
+      <td>系统通知</td>
+      <td class="warn">还没有</td>
+      <td>审批/完成的通知还没做（T-70）。前台服务会常驻一条「本机 Host 运行中」的通知。</td>
+    </tr>
+    <tr>
+      <td>文件范围</td>
+      <td class="warn">只有沙箱目录</td>
+      <td>工作区固定在 App 私有目录 <code>files/work</code>；要发照片/文件进会话，用会话里的附件上传（T-73 会补齐相机与系统分享）。</td>
+    </tr>
+    <tr>
+      <td>网络暴露</td>
+      <td class="ok">只有本机</td>
+      <td>Host 只监听 <code>127.0.0.1</code>，同一 WiFi 的其他设备也连不上。</td>
+    </tr>
+    <tr>
+      <td>数据位置</td>
+      <td class="warn">卸载即丢</td>
+      <td>会话与工作区都在 App 私有目录（<code>files/home/.dsh</code>、<code>files/work</code>），卸载 App 会一起删掉。</td>
+    </tr>
+    <tr>
+      <td>登录 / API Key</td>
+      <td class="warn">各自一份</td>
+      <td>手机本地是独立 Host，凭据不打进 APK、也不和电脑共用；第一次要在这台手机上登录一次。</td>
+    </tr>
+  </table>
+
+  <h2>和「连电脑」模式的关系</h2>
+  <div class="card">
+    <ul>
+      <li>两种模式是<b>两套世界</b>：会话、文件、登录态都不共享。</li>
+      <li>一个会话只能有一个 Host：手机连着电脑 Host 时，手机本地 Host 不要再跑同一个会话。</li>
+      <li>要跨设备连续工作，目前只能靠「同一批文件自己同步」，App 不做自动同步（T-63 是可选项，未排期）。</li>
+    </ul>
+  </div>
+
+  <footer>
+    依据：<code>dsh-sandbox-local/lib/index.js</code> 的 PLATFORM_CHAINS、打包树里 node-pty/sherpa/libreoffice 的实际内容、T-62 真机验收（2026-11-27）。
+  </footer>
+</body>
+</html>

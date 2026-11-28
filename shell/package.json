@@ -1,0 +1,16 @@
+{
+  "name": "guji-dsh",
+  "productName": "咕叽DSH",
+  "version": "0.1.0",
+  "description": "咕叽DSH - Windows 桌面薄壳",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "^45.3.2"
+  }
+}

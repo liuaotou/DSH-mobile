@@ -1,0 +1,22 @@
+{
+  "name": "@dsh-mobile/android-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Android soft sandbox provider for DSH: command fence + environment facts for the model (no kernel isolation available on Android)",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["lib/**", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

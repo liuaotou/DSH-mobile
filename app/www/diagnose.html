@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>诊断</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --muted:#6b7280; --line:rgba(0,0,0,.1); --card:#f7f7f8;
+          --accent:#4d6bfe; --ok:#137a3f; --warn:#b45309; --bad:#b91c1c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141414; --fg:#ededed; --muted:#9ca3af; --line:rgba(255,255,255,.12); --card:#1e1e1e;
+            --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    padding:calc(20px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color:transparent}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:15px;margin:24px 0 8px;color:var(--muted);font-weight:600}
+  p.lead{color:var(--muted);font-size:13px;margin:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+  th,td{text-align:left;vertical-align:top;padding:8px 6px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;color:var(--muted);font-weight:600;width:38%}
+  code{font-size:12px;word-break:break-all}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+  .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  button{flex:1 1 140px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);
+    background:transparent;color:inherit;font-size:14px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  textarea{width:100%;min-height:180px;margin-top:10px;padding:10px;border-radius:10px;
+    border:1px solid var(--line);background:var(--bg);color:var(--fg);font:12px/1.5 ui-monospace,Consolas,monospace}
+  footer{margin-top:24px;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+  <h1>诊断</h1>
+  <p class="lead">出问题先把这块报告发给开发者。报告里<b>不含 token、不含登录凭据</b>。</p>
+
+  <h2>本机</h2>
+  <div class="card">
+    <table id="appTable">
+      <tr><th>App 版本</th><td id="version">读取中…</td></tr>
+      <tr><th>dsh 树版本</th><td id="tree">—</td></tr>
+      <tr><th>机型 / Android</th><td id="device">—</td></tr>
+    </table>
+  </div>
+
+  <h2>本机 Host</h2>
+  <div class="card">
+    <table id="hostTable">
+      <tr><th>状态</th><td id="hostRunning">—</td></tr>
+      <tr><th>端口</th><td id="hostPort">—</td></tr>
+      <tr><th>阶段</th><td id="hostPhase">—</td></tr>
+      <tr><th>自动重启次数</th><td id="restarts">—</td></tr>
+      <tr><th>忽略电池优化</th><td id="battery">—</td></tr>
+      <tr><th>最后连接的地址</th><td id="lastUrl">—</td></tr>
+    </table>
+  </div>
+
+  <div class="row">
+    <button class="primary" id="refresh">重新检测</button>
+    <button id="copy">复制报告</button>
+  </div>
+
+  <h2>报告（可直接发出去）</h2>
+  <textarea id="report" readonly placeholder="点「重新检测」生成"></textarea>
+
+  <footer>
+    采集项：版本号、树版本、Host 状态、机型、Android 版本、电池白名单、最后连接的 <code>scheme://host:port</code>、WebView UA。<br>
+    不采集：token、cookie、设备令牌、会话内容。
+  </footer>
+
+<script>
+(function () {
+  var dshm = function () {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Dshm) || null;
+  };
+  var data = null;
+
+  function set(id, text, cls) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = cls || "";
+  }
+
+  function bool(v, yes, no) { return v ? yes : no; }
+
+  function render(d) {
+    data = d;
+    set("version", d.versionName + " (" + d.versionCode + ")");
+    set("tree", d.treeVersion);
+    set("device", d.device + " / Android " + d.androidRelease + " (API " + d.androidSdk + ")");
+    set("hostRunning", bool(d.hostRunning, "运行中", "未运行"),
+        d.hostRunning ? "ok" : "warn");
+    set("hostPort", d.hostRunning ? String(d.hostPort) : "—");
+    set("hostPhase", d.hostPhase);
+    set("restarts", String(d.restarts));
+    set("battery", bool(d.ignoringBatteryOptimizations, "已加入白名单", "未加入（息屏可能被限流）"),
+        d.ignoringBatteryOptimizations ? "ok" : "warn");
+    set("lastUrl", d.lastUrl || "（还没有连接过）");
+    document.getElementById("report").value = build(d);
+  }
+
+  function build(d) {
+    var lines = [
+      "=== 咕叽DSH 诊断报告 ===",
+      "App: " + d.packageName + " " + d.versionName + " (" + d.versionCode + ")",
+      "树版本: " + d.treeVersion,
+      "设备: " + d.device + " / Android " + d.androidRelease + " / API " + d.androidSdk,
+      "Host: " + (d.hostRunning ? ("运行中 :" + d.hostPort) : "未运行") + " / phase=" + d.hostPhase
+        + " / restarts=" + d.restarts,
+      "电池优化白名单: " + (d.ignoringBatteryOptimizations ? "yes" : "no"),
+      "最后连接: " + (d.lastUrl || "-"),
+      "数据目录: " + d.dataDir,
+      "UA: " + (d.userAgent || "-")
+    ];
+    return lines.join("\n");
+  }
+
+  function refresh() {
+    var p = dshm();
+    if (!p || !p.diagnose) {
+      set("version", "原生桥不可用（请在 App 内打开本页）", "bad");
+      return;
+    }
+    p.diagnose().then(function (d) {
+      render(d || {});
+    }).catch(function (e) {
+      set("version", "读取失败：" + (e && e.message ? e.message : e), "bad");
+    });
+  }
+
+  function copyReport() {
+    var ta = document.getElementById("report");
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    if (!ok && navigator.clipboard) {
+      navigator.clipboard.writeText(ta.value).then(function () {}, function () {});
+    }
+    var btn = document.getElementById("copy");
+    btn.textContent = "已复制";
+    setTimeout(function () { btn.textContent = "复制报告"; }, 1500);
+  }
+
+  document.getElementById("refresh").addEventListener("click", refresh);
+  document.getElementById("copy").addEventListener("click", copyReport);
+  refresh();
+})();
+</script>
+</body>
+</html>

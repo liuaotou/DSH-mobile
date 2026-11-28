@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  开发期信任配置（T-36）：
+  dsh 内建 TLS 用的是自签证书，手机要先把它装成「用户 CA」；
+  Android 7+ 的 App 默认不信任用户 CA，这里显式允许（`src="user"`）。
+  ⚠️ 发布版应去掉 user（只信系统 CA），或用真正的证书（Let's Encrypt / Tailscale）。
+-->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true">
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </base-config>
+</network-security-config>

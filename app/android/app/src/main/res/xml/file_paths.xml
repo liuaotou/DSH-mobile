@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="my_images" path="." />
+    <cache-path name="my_cache_images" path="." />
+    <!-- T-75：DownloadManager 落盘的公共目录 Download/DSH/，分享给微信等外部应用用 -->
+    <external-path name="dsh_downloads" path="Download/DSH/" />
+    <external-files-path name="app_external" path="." />
+    <!-- T-73/T-75：App 私有工作区（files/…），「用其他应用打开」工作区文件时授权 -->
+    <files-path name="dsh_workspace" path="." />
+</paths>

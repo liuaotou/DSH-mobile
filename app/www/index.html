@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>咕叽DSH · 连接</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1a1a1a;
+    --muted: #6b7280;
+    --line: rgba(0, 0, 0, 0.1);
+    --accent: #4d6bfe;
+    --card: #f7f7f8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141414;
+      --fg: #ededed;
+      --muted: #9ca3af;
+      --line: rgba(255, 255, 255, 0.12);
+      --card: #1e1e1e;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1 { font-size: 22px; margin: 8px 0 0; letter-spacing: 1px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0; }
+  label { font-size: 13px; color: var(--muted); }
+  input {
+    width: 100%;
+    padding: 14px 12px;
+    font-size: 15px;
+    color: var(--fg);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  button {
+    width: 100%;
+    min-height: 50px;
+    border: 0;
+    border-radius: 14px;
+    font-size: 16px;
+    font-weight: 600;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.45; }
+  button.ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    font-weight: 400;
+  }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .hint {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .hint b { color: var(--fg); font-weight: 600; }
+  .warn { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+  @media (prefers-color-scheme: dark) {
+    .warn { background: #2a1515; border-color: #7f1d1d; color: #fecaca; }
+  }
+  #status { font-size: 13px; min-height: 20px; color: var(--muted); }
+  .spacer { flex: 1; }
+  code { font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+  <h1>咕叽DSH</h1>
+  <p class="sub">同一个 App，两种模式：连电脑（共用电脑上的会话）或本机（Host 跑在手机上）。</p>
+
+  <label for="url">电脑地址（在电脑上运行 start-web-lan.ps1 后打印的那条 URL，含 token）</label>
+  <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+         placeholder="http://10.x.x.x:3080/?token=…" />
+  <div id="insecureWarn" class="hint warn" hidden>
+    明文 HTTP：只在 debug 包可用，正式版会直接拒绝。长期使用请给电脑 Host 配 TLS（https://）。
+  </div>
+
+  <div class="row">
+    <button id="connect">连接电脑</button>
+    <button id="forget" class="ghost">清除</button>
+  </div>
+  <button id="scan" class="ghost" style="min-height:50px">扫码连接（电脑上打开 /pair 页）</button>
+  <button id="local" class="ghost" style="min-height:50px">本机模式（不连电脑，Host 跑在手机上）</button>
+  <button id="limits" class="ghost" style="min-height:46px">本机模式能做什么 / 不能做什么</button>
+  <button id="diagnose" class="ghost" style="min-height:46px">诊断 / 反馈（复制报告）</button>
+  <div id="localStatus" class="hint" hidden></div>
+  <div id="status"></div>
+
+  <div class="hint">
+    <b>怎么拿电脑地址：</b>电脑上运行 <code>tools\start-web-lan.ps1</code>，把打印出来的
+    <code>http://…/?token=…</code> 整条复制过来。
+    <br /><br />
+    手机要和电脑连<b>同一个 WiFi</b>；token 每次重启电脑上的 Host 都会变，变了就重新粘一次。
+    <br /><br />
+    <b>切到电脑后，本机 Host 不会立刻被杀：</b>它会等当前这一轮跑完再自动停止，通知栏能一直看到状态。
+  </div>
+
+  <div class="spacer"></div>
+  <div class="hint" id="pairedBox" hidden>
+    已配对设备：<code id="pairedBase"></code>
+    <div class="row" style="margin-top:10px">
+      <button id="forgetDevice" class="ghost">忘记这台电脑</button>
+    </div>
+  </div>
+  <div class="hint" id="lastBox" hidden>
+    上次连接：<code id="lastUrl"></code>
+    <div class="row" style="margin-top:10px">
+      <button id="reconnect" class="ghost">继续上次</button>
+    </div>
+  </div>
+
+<script>
+  const LS_KEY = 'dshm.lastUrl'
+  const MODE_KEY = 'dshm.mode'
+  const COMPUTER_KEY = 'dshm.lastComputerUrl'
+  const $ = (id) => document.getElementById(id)
+  const status = (t) => { $('status').textContent = t || '' }
+
+  const dshm = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Dshm) || null
+  const isLocalUrl = (u) => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(u || '')
+
+  let localHostActive = false
+  let localStarting = false
+  let localPoll = null
+
+  function normalize(raw) {
+    const s = (raw || '').trim()
+    if (!s) return null
+    if (!/^https?:\/\//i.test(s)) return null
+    try {
+      const u = new URL(s)
+      if (!u.hostname) return null
+      return u.toString()
+    } catch { return null }
+  }
+
+  /** 从保存的连接 URL 取出 origin（去掉 ?token=），cookie 有效时用它就够了。 */
+  function lastOrigin(url) {
+    try {
+      return new URL(url).origin + '/'
+    } catch {
+      return null
+    }
+  }
+
+  function savedMode() {
+    const m = localStorage.getItem(MODE_KEY)
+    if (m === 'local' || m === 'computer') return m
+    return isLocalUrl(localStorage.getItem(LS_KEY) || '') ? 'local' : 'computer'
+  }
+
+  function setMode(mode) {
+    localStorage.setItem(MODE_KEY, mode)
+    const bridge = dshm()
+    if (bridge && bridge.setMode) bridge.setMode({ mode }).catch(() => { })
+  }
+
+  function saveAndGo(url) {
+    const local = isLocalUrl(url)
+    localStorage.setItem(LS_KEY, url)
+    localStorage.setItem(MODE_KEY, local ? 'local' : 'computer')
+    if (!local) localStorage.setItem(COMPUTER_KEY, url)
+    status('正在连接…')
+    // 必须用原生顶层导航：从 https://localhost 用 location.replace 跳到 http://<PC-IP>:3080
+    // 会丢掉 303 的 Set-Cookie，Host 的 / 直接 401（实测）。原生 bridge 不可用时才回退。
+    const bridge = dshm()
+    if (bridge && typeof bridge.connect === 'function') {
+      bridge.connect({ url }).catch((e) => status('连接被拒绝：' + ((e && e.message) || e)))
+    } else {
+      location.replace(url)
+    }
+  }
+
+  function updateInsecure() {
+    const s = ($('url').value || '').trim()
+    const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(s)
+    $('insecureWarn').hidden = !(/^http:\/\//i.test(s) && !loopback)
+  }
+  $('url').addEventListener('input', updateInsecure)
+
+  $('connect').addEventListener('click', () => {
+    const url = normalize($('url').value)
+    if (!url) return status('地址不对：要以 http:// 或 https:// 开头')
+    saveAndGo(url)
+  })
+
+  $('url').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') $('connect').click()
+  })
+
+  $('forget').addEventListener('click', () => {
+    localStorage.removeItem(LS_KEY)
+    localStorage.removeItem(COMPUTER_KEY)
+    $('url').value = ''
+    $('lastBox').hidden = true
+    status('已清除保存的电脑地址')
+  })
+
+  $('scan').addEventListener('click', () => { location.href = 'scan.html' })
+  $('limits').addEventListener('click', () => { location.href = 'limits.html' })
+  $('diagnose').addEventListener('click', () => { location.href = 'diagnose.html' })
+
+  // ---- 本机模式（T-62）：Host 跑在手机自己的 APK 里，不依赖电脑与 Termux -------------
+  const PHASE_TEXT = {
+    IDLE: '未启动',
+    EXTRACTING: '首次启动：正在解压运行时（约 1 分钟，只需一次）…',
+    STARTING: '正在启动 Host…',
+    RUNNING: '运行中',
+    STOPPING: '正在停止…',
+    ERROR: '启动失败'
+  }
+
+  function renderLocal(s) {
+    const box = $('localStatus')
+    if (!s) { box.hidden = true; return }
+    box.hidden = false
+    if (s.running) {
+      const waiting = s.waitingForIdle ? '（等待本轮结束）' : ''
+      box.innerHTML = '<b>本机 Host 运行中' + waiting + '</b>：127.0.0.1:' + s.port +
+        '<div class="row" style="margin-top:10px">' +
+        '<button id="localEnter" class="ghost">进入</button>' +
+        '<button id="localStop" class="ghost">停止</button></div>'
+      $('localEnter').onclick = () => enterLocal()
+      $('localStop').onclick = () => {
+        if (dshm()) dshm().localHostStop().catch(() => {})
+        localHostActive = false
+        setTimeout(pollLocal, 800)
+      }
+    } else if (s.phase === 'EXTRACTING') {
+      box.innerHTML = '首次启动：正在解压运行时（约 1 分钟，只需一次）' +
+        (s.extracted ? '：已解压 ' + s.extracted + ' 个文件' : '…')
+    } else if (s.phase === 'ERROR') {
+      box.innerHTML = '<b>启动失败</b>：' + String(s.error || '').slice(0, 300)
+    } else {
+      box.innerHTML = PHASE_TEXT[s.phase] || s.phase
+    }
+  }
+
+  function pollLocal() {
+    const bridge = dshm()
+    if (!bridge || !bridge.localHostStatus) { $('localStatus').hidden = true; return }
+    bridge.localHostStatus().then((s) => {
+      localHostActive = !!(s && s.running)
+      renderLocal(s)
+      if (localPoll) clearTimeout(localPoll)
+      if (s.phase === 'EXTRACTING' || s.phase === 'STARTING' || s.running) localPoll = setTimeout(pollLocal, 1500)
+    }).catch(() => { })
+  }
+
+  function startLocal() {
+    if (localStarting) return
+    const bridge = dshm()
+    if (!bridge || !bridge.localHostStart) {
+      status('这个壳不支持本机模式（需要新版 APK）')
+      return
+    }
+    localStarting = true
+    status('正在启动本机 Host，首次需要解压运行时…（本机模式没有命令沙箱，详见「能做什么 / 不能做什么」）')
+    renderLocal({ phase: 'EXTRACTING' })
+    pollLocal()
+    bridge.localHostStart().then((s) => {
+      localStarting = false
+      renderLocal(s)
+      localHostActive = !!(s && s.running)
+      if (s && s.url) saveAndGo(s.url)
+    }).catch((e) => {
+      localStarting = false
+      renderLocal({ phase: 'ERROR', error: (e && e.message) || String(e) })
+      status('')
+    })
+  }
+
+  /** 进本机模式：已在跑就直接进；没跑就拉起来（冷启动也走这里）。 */
+  function enterLocal() {
+    const bridge = dshm()
+    if (!bridge || !bridge.localHostStatus) { status('这个壳不支持本机模式（需要新版 APK）'); return }
+    status('本机模式：检查 Host…')
+    bridge.localHostStatus().then((s) => {
+      localHostActive = !!(s && s.running)
+      renderLocal(s)
+      if (s && s.running && s.url) {
+        // 刚切到电脑又切回来：Host 可能正「等本轮结束」，先取消停止再进。
+        if (s.waitingForIdle && bridge.localHostStart) {
+          status('已取消停止，正在恢复本机 Host…')
+          bridge.localHostStart().then((t) => saveAndGo((t && t.url) || s.url)).catch(() => saveAndGo(s.url))
+        } else {
+          saveAndGo(s.url)
+        }
+        return
+      }
+      startLocal()
+    }).catch(() => startLocal())
+  }
+
+  $('local').addEventListener('click', () => {
+    setMode('local')
+    enterLocal()
+  })
+
+  function tryDeviceReconnect(onFail) {
+    const bridge = dshm()
+    if (!bridge || typeof bridge.deviceReconnect !== 'function') { onFail(); return }
+    status('用已配对设备重连…')
+    bridge.deviceReconnect().then(() => {
+      // Java 侧会直接 loadUrl，这里不用再跳。
+    }).catch(() => onFail())
+  }
+
+  function connectComputer(url) {
+    const origin = lastOrigin(url)
+    if (!origin) return
+    tryDeviceReconnect(() => {
+      // 没有设备令牌 / 令牌失效：退回 cookie 直连（Host 没重启时仍然有效）。
+      status('正在连接上次的电脑…')
+      setTimeout(() => {
+        const bridge = dshm()
+        if (bridge && typeof bridge.connect === 'function') {
+          bridge.connect({ url: origin }).catch((e) => status('连接被拒绝：' + ((e && e.message) || e)))
+        } else {
+          location.replace(origin)
+        }
+      }, 600)
+    })
+  }
+
+  function refreshPaired() {
+    const bridge = dshm()
+    if (!bridge || typeof bridge.deviceStatus !== 'function') return
+    bridge.deviceStatus().then((s) => {
+      const box = $('pairedBox')
+      if (s && s.paired) {
+        box.hidden = false
+        $('pairedBase').textContent = s.baseUrl || '(已配对)'
+      } else {
+        box.hidden = true
+      }
+    }).catch(() => { })
+  }
+
+  $('forgetDevice').addEventListener('click', () => {
+    const bridge = dshm()
+    if (bridge && typeof bridge.deviceForget === 'function') bridge.deviceForget().catch(() => { })
+    $('pairedBox').hidden = true
+    status('已忘记这台电脑的设备令牌，下次连接需要重新扫码')
+  })
+
+  // 启动时：
+  // 1) 如果带着 ?dshm_url= 参数（adb / 扫码通道），存起来并直接进；
+  // 2) ?switch=local|computer 来自原生切换按钮；
+  // 3) 否则按 lastMode 进（本机模式先查 Host，不跳死链）。
+  ;(function boot() {
+    pollLocal()
+    refreshPaired()
+    const params = new URLSearchParams(location.search)
+    const incoming = params.get('dshm_url')
+    if (incoming) {
+      const url = normalize(incoming)
+      if (url) {
+        saveAndGo(url)
+      } else {
+        status('传入的地址不合法：' + incoming.slice(0, 60))
+      }
+      return
+    }
+
+    const sw = params.get('switch')
+    // 模式以原生记录为准（连接页与 Host 页不同源，localStorage 不共享）。
+    let nativeMode = ''
+    try { nativeMode = (window.DshmMode && window.DshmMode.getMode) ? window.DshmMode.getMode() : '' } catch (e) { }
+    const mode = (sw === 'local' || sw === 'computer') ? sw
+      : (nativeMode === 'local' || nativeMode === 'computer') ? nativeMode
+      : savedMode()
+    setMode(mode)
+
+    if (mode === 'local') {
+      if (params.get('neterr') === '1' || params.get('expired') === '1') {
+        status('本机 Host 未在运行：点「本机模式」可重新拉起。')
+        return
+      }
+      enterLocal()
+      return
+    }
+
+    if (params.get('neterr') === '1') {
+      tryDeviceReconnect(() => status('连不上上次那台电脑（可能换了 WiFi/IP 或没开机）：重新扫码，或粘一条新地址。'))
+      return
+    }
+    if (params.get('expired') === '1') {
+      tryDeviceReconnect(() => status('连接已过期：点「扫码连接」扫一下电脑上的二维码，或粘新 URL。'))
+      return
+    }
+    if (sw === 'computer') {
+      status('已切到电脑模式：正在找上次的电脑…')
+    }
+
+    const last = localStorage.getItem(COMPUTER_KEY)
+    if (!last) {
+      if (sw === 'computer') status('已切到电脑模式：填写电脑地址，或扫码连接。')
+      return
+    }
+    $('lastUrl').textContent = last
+    $('lastBox').hidden = false
+    $('reconnect').addEventListener('click', () => connectComputer(last))
+
+    // T-35：有设备令牌就先换新的 loginUrl（Host 重启也能进）；没有才退回 cookie 直连。
+    connectComputer(last)
+  })()
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>咕叽DSH · 内部下载</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font: 16px/1.6 -apple-system, "Segoe UI", Roboto, "Noto Sans CJK SC", sans-serif;
+         background: #f6f7fb; color: #1c1c1e; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #6b7280; font-size: 14px; margin-bottom: 24px; }
+  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+  .ver { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .ver b { font-size: 18px; }
+  .meta { color: #6b7280; font-size: 13px; font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+  a.btn { display: inline-block; margin-top: 14px; background: #4d6bfe; color: #fff; text-decoration: none;
+          padding: 10px 18px; border-radius: 10px; font-weight: 600; }
+  .note { font-size: 14px; color: #374151; }
+  .note li { margin-bottom: 6px; }
+  code { background: #f3f4f6; padding: 1px 5px; border-radius: 5px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>咕叽DSH · 内部下载</h1>
+  <div class="sub">只给内部测试用；不要发到公网。安装前请先看下面的注意事项。</div>
+
+  <div class="card">
+    <div class="ver">
+      <b id="ver">1.0.0</b>
+      <span class="meta" id="code">versionCode 1</span>
+    </div>
+    <div class="meta" id="file">dshm-1.0.0-1.apk</div>
+    <div class="meta" id="size">—</div>
+    <div class="meta" id="sha">sha256: —</div>
+    <a class="btn" id="dl" href="dshm-1.0.0-1.apk" download>下载 APK</a>
+  </div>
+
+  <div class="card note">
+    <b>安装说明</b>
+    <ul>
+      <li>首次安装要在系统里允许「安装未知来源应用」。</li>
+      <li>覆盖升级不会丢本地会话；**换签名**的包不能覆盖安装，需先卸载（会丢本地数据）。</li>
+      <li>装完先看 App 内「连接页 → 能力说明」，确认当前版本支持什么。</li>
+      <li>校验：把下载到的文件跑 <code>certutil -hashfile &lt;apk&gt; SHA256</code>，与上面的 sha256 对比。</li>
+    </ul>
+  </div>
+
+  <div class="card note">
+    <b>回滚</b>
+    <p>旧版本包留在同目录，文件名带 versionCode；装回旧包即可（versionCode 变小，需先卸载）。</p>
+  </div>
+</main>
+<script>
+// 页面不联网取数据：由打包脚本 sed 替换下面四个常量（见 notes\T-82-签名与分发.md）。
+(function () {
+  var info = {
+    versionName: "1.0.0",
+    versionCode: "1",
+    file: "dshm-1.0.0-1.apk",
+    size: "—",
+    sha256: "—"
+  };
+  document.getElementById("ver").textContent = info.versionName;
+  document.getElementById("code").textContent = "versionCode " + info.versionCode;
+  document.getElementById("file").textContent = info.file;
+  document.getElementById("size").textContent = info.size;
+  document.getElementById("sha").textContent = "sha256: " + info.sha256;
+  var a = document.getElementById("dl");
+  a.setAttribute("href", info.file);
+  a.setAttribute("download", info.file);
+})();
+</script>
+</body>
+</html>

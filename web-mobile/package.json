@@ -1,0 +1,46 @@
+{
+  "name": "@dsh-mobile/client-ui-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile UI client plugin for the DSH Web client (loaded by dsh-client-modules through dsh.client)",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web"
+    }
+  },
+  "files": [
+    "dist/client.js",
+    "dist/client.js.map",
+    "lib/**",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "npm run build:client && npm run build:host",
+    "build:client": "vite build",
+    "build:host": "tsc -p tsconfig.host.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "~18.3.31",
+    "@types/react-dom": "~18.3.7",
+    "react": "~18.3.1",
+    "react-dom": "~18.3.1",
+    "typescript": "~5.9.3",
+    "vite": "~5.4.21"
+  }
+}
