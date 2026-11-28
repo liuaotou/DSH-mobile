@@ -37,52 +37,58 @@ function pairDiscoveryFile() {
 }
 
 /**
- * 打开「手机连接」二维码窗口（T-32 的入口）。
- * 每次点击都重新读发现文件，所以 Host 重启换了端口也能拿到新的。
+ * 打开「手机连接」窗口。
+ * 优先用当前 Host 的真实地址去开 /pair（注意：Host 绑的是 LAN IP，用 127.0.0.1 可能连不上）；
+ * 开不了就退回本地 pair.html，直接把「可粘贴的 Host 地址」显示出来 + 一键复制。
  */
 function openPairWindow() {
-  let info = null;
+  const savedUrl = loadSavedUrl() || lastHostUrl() || '';
+  let pairUrl = '';
   try {
-    info = JSON.parse(fs.readFileSync(pairDiscoveryFile(), 'utf8'));
+    if (savedUrl) {
+      const u = new URL(savedUrl);
+      pairUrl = `http://${u.hostname}:${u.port || 80}/pair`;
+    }
   } catch {
-    info = null;
+    pairUrl = '';
   }
-  if (!info || !info.port) {
-    dialog.showMessageBox(mainWindow || undefined, {
-      type: 'warning',
-      title: '咕叽DSH',
-      message: '找不到手机配对页',
-      detail: '主 Host 没有在运行，或者没有装配对插件（@dsh-mobile/host-pair）。\n\n先用 tools\\start-web-lan.ps1 启动 Host，再点这个按钮。'
-    });
-    return;
-  }
-  const url = `http://127.0.0.1:${info.port}/pair`;
-  dlog('openPairWindow:', url);
+  const localPair = path.join(__dirname, 'pair.html')
+    + '?u=' + encodeURIComponent(savedUrl)
+    + (pairUrl ? '&p=' + encodeURIComponent(pairUrl) : '');
+  dlog('openPairWindow saved=' + (savedUrl ? 'yes' : 'no') + ' pairUrl=' + pairUrl);
+
   if (pairWindow && !pairWindow.isDestroyed()) {
-    pairWindow.loadURL(url);
+    if (pairUrl) pairWindow.loadURL(pairUrl).catch(() => pairWindow.loadFile(localPair).catch(() => {}));
+    else pairWindow.loadFile(localPair).catch(() => {});
     pairWindow.show();
     pairWindow.focus();
     return;
   }
+
   pairWindow = new BrowserWindow({
-    width: 520,
+    width: 560,
     height: 720,
     resizable: false,
     maximizable: false,
     title: '手机连接 — 咕叽DSH',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') }
   });
   pairWindow.on('closed', () => { pairWindow = null; });
-  pairWindow.loadURL(url).catch(() => {});
+
+  let fellBack = false;
   pairWindow.webContents.on('did-fail-load', () => {
-    if (!pairWindow || pairWindow.isDestroyed()) return;
-    pairWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
-      '<body style="font:15px/1.6 -apple-system,\'Microsoft YaHei\',sans-serif;padding:36px;color:#1a1a1a">'
-      + '<h2>连不上配对页</h2><p>Host 可能刚重启过。关掉这个窗口，再点一次「📱 手机连接」。</p></body>'
-    ));
+    if (fellBack || !pairWindow || pairWindow.isDestroyed()) return;
+    fellBack = true;
+    pairWindow.loadFile(localPair).catch(() => {});
   });
+
+  if (pairUrl) {
+    pairWindow.loadURL(pairUrl).catch(() => {});
+  } else {
+    pairWindow.loadFile(localPair).catch(() => {});
+  }
 }
 
 const iconPath = path.resolve(__dirname, '..', 'assets', 'branding', 'guji-dsh.ico');
@@ -534,6 +540,11 @@ ipcMain.handle('get-clipboard-text', () => {
 // A：连接页上的「一键启动本机 Host」
 ipcMain.handle('start-host', async () => {
   return await startHostAndLoad();
+});
+
+// 复制文本（配对兜底页用）
+ipcMain.on('copy-text', (event, text) => {
+  try { clipboard.writeText(String(text || '')); } catch {}
 });
 
 // 页面右下角「📱 手机连接」按钮（preload 注入）

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>手机连接 — 咕叽DSH</title>
+  <style>
+    :root { --bg:#0f1117; --card:#1a1d27; --border:#2a2e3d; --text:#e6e8ee; --muted:#8b93a7; --primary:#4d6bfe; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+           display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; }
+    .card { width:100%; max-width:460px; background:var(--card); border:1px solid var(--border); border-radius:16px; padding:22px; }
+    h1 { font-size:19px; margin:0 0 6px; }
+    p.desc { color:var(--muted); font-size:13px; margin:0 0 16px; }
+    .url { background:#12151e; border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-family:ui-monospace,Consolas,monospace;
+           font-size:12px; word-break:break-all; color:#cfe0ff; margin-bottom:12px; user-select:all; }
+    button { width:100%; padding:11px; border-radius:10px; border:none; font-size:14px; font-weight:600; cursor:pointer; margin-top:8px; }
+    .primary { background:linear-gradient(135deg,#4d6bfe,#22b8cf); color:#fff; }
+    .ghost { background:#232838; color:var(--text); border:1px solid var(--border); }
+    .tip { color:var(--muted); font-size:12px; margin-top:14px; }
+    ol { color:var(--muted); font-size:12.5px; padding-left:18px; margin:8px 0 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>手机连接</h1>
+    <p class="desc" id="desc">把这个地址粘贴到手机 App 的连接页即可（和电脑共用同一个 Host）。</p>
+    <div class="url" id="urlBox">（还没拿到 Host 地址）</div>
+    <button class="primary" id="copyBtn">复制地址</button>
+    <button class="ghost" id="retryBtn">重试扫码页（需要 Host 装配对插件）</button>
+    <ol>
+      <li>手机打开「咕叽DSH」→ 连接页</li>
+      <li>粘贴上面的地址 → 连接并进入</li>
+    </ol>
+    <div class="tip" id="tip"></div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const url = params.get('u') ? decodeURIComponent(params.get('u')) : '';
+    const pairUrl = params.get('p') ? decodeURIComponent(params.get('p')) : '';
+    const urlBox = document.getElementById('urlBox');
+    const tip = document.getElementById('tip');
+    if (url) urlBox.textContent = url;
+    else tip.textContent = 'Host 还没启动：点主窗口的「⚡ 一键启动本机 Host」，或稍等它自动启动完成。';
+
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      if (!url) return;
+      if (window.gujiApi && window.gujiApi.copyText) {
+        window.gujiApi.copyText(url);
+      } else {
+        try { await navigator.clipboard.writeText(url); } catch {}
+      }
+      document.getElementById('copyBtn').textContent = '已复制 ✓';
+      setTimeout(() => (document.getElementById('copyBtn').textContent = '复制地址'), 1500);
+    });
+
+    document.getElementById('retryBtn').addEventListener('click', () => {
+      if (pairUrl) location.href = pairUrl;
+      else tip.textContent = '没有可用的扫码页地址（Host 未装 @dsh-mobile/host-pair 插件）。用上面「复制地址」更稳。';
+    });
+  </script>
+</body>
+</html>

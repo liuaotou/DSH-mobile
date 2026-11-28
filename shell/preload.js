@@ -4,7 +4,8 @@ contextBridge.exposeInMainWorld('gujiApi', {
   saveAndConnect: (url) => ipcRenderer.send('save-and-connect', url),
   getClipboardText: () => ipcRenderer.invoke('get-clipboard-text'),
   openPair: () => ipcRenderer.send('open-pair'),
-  startHost: () => ipcRenderer.invoke('start-host')
+  startHost: () => ipcRenderer.invoke('start-host'),
+  copyText: (t) => ipcRenderer.send('copy-text', t)
 });
 
 /**
